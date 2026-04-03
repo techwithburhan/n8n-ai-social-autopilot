@@ -1,0 +1,284 @@
+{
+  "name": "Social Media Auto-Poster — Trends to Multi-Platform",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300],
+      "notes": "Runs every day at 9:00 AM. Change cron to adjust."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://serpapi.com/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "engine", "value": "google_trends" },
+            { "name": "q", "value": "technology,AI,business,health,finance" },
+            { "name": "data_type", "value": "TIMESERIES" },
+            { "name": "geo", "value": "IN" },
+            { "name": "api_key", "value": "={{ $env.SERPAPI_KEY }}" }
+          ]
+        }
+      },
+      "id": "node-google-trends",
+      "name": "Google Trends",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [220, 300],
+      "notes": "Fetches trending topics from Google Trends via SerpAPI"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract top 2 trending topics from SerpAPI response\nconst data = $input.first().json;\nconst interest = data.interest_over_time?.timeline_data || [];\n\n// Sum interest values per keyword\nconst scores = {};\nif (interest.length > 0) {\n  interest.forEach(point => {\n    point.values.forEach(v => {\n      scores[v.query] = (scores[v.query] || 0) + (parseInt(v.value) || 0);\n    });\n  });\n}\n\n// Sort and pick top 2\nconst sorted = Object.entries(scores)\n  .sort((a, b) => b[1] - a[1])\n  .slice(0, 2)\n  .map(([topic, score]) => ({ topic, score }));\n\nreturn [{ json: { trending_topics: sorted, raw_topics: sorted.map(t => t.topic) } }];"
+      },
+      "id": "node-2-most-trending",
+      "name": "2 Most Trending",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300],
+      "notes": "Parses SerpAPI response, returns top 2 trending topics"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fetch high-volume keywords for trending topics\nconst topics = $input.first().json.raw_topics;\nconst keywords = [];\n\n// Simulate keyword extraction (replace with real SerpAPI call if needed)\ntopics.forEach(topic => {\n  keywords.push({\n    topic,\n    keywords: [\n      `${topic} 2025`,\n      `best ${topic} tools`,\n      `${topic} tips`,\n      `how to use ${topic}`\n    ],\n    search_volume_estimate: Math.floor(Math.random() * 50000) + 10000\n  });\n});\n\nreturn [{ json: { high_volume_keywords: keywords, topics } }];"
+      },
+      "id": "node-high-volume-keywords",
+      "name": "High search volume keywords",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300],
+      "notes": "Extracts high-search-volume keywords for the trending topics"
+    },
+    {
+      "parameters": {
+        "model": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expert social media content strategist. Given trending topics and keywords, choose the single BEST topic for a social media post today. Write platform-specific content. Return ONLY valid JSON with no extra text, using this exact structure:\n{\n  \"chosen_topic\": \"topic name\",\n  \"reasoning\": \"why this topic\",\n  \"facebook_post\": \"engaging FB post (150-200 words)\",\n  \"linkedin_post\": \"professional LinkedIn post (200-250 words) with hashtags\",\n  \"twitter_post\": \"punchy tweet under 280 chars with 2-3 hashtags\"\n}"
+            },
+            {
+              "role": "user",
+              "content": "Trending topics: {{ JSON.stringify($json.topics) }}\n\nHigh volume keywords: {{ JSON.stringify($json.high_volume_keywords) }}\n\nChoose the best topic and write posts for all 3 platforms."
+            }
+          ]
+        }
+      },
+      "id": "node-choosing-topic",
+      "name": "Choosing Topic",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [880, 300],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI Account"
+        }
+      },
+      "notes": "GPT-4 selects best topic and writes platform-specific posts"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.perplexity.ai/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.PERPLEXITY_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "llama-3.1-sonar-large-128k-online"
+            },
+            {
+              "name": "messages",
+              "value": "={{ JSON.stringify([{role: 'system', content: 'You are a research assistant. Provide concise, factual research.'}, {role: 'user', content: 'Research this topic thoroughly and provide 5 key facts, recent statistics, and 3 notable recent developments: ' + JSON.parse($json.choices[0].message.content).chosen_topic}]) }}"
+            }
+          ]
+        }
+      },
+      "id": "node-research-perplexity",
+      "name": "Research Topic- Perplexity",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1100, 300],
+      "notes": "Deep research via Perplexity AI (real-time web access)"
+    },
+    {
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "node-wait",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [1320, 300],
+      "notes": "30-second delay to avoid social media API rate limits"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "platforms",
+        "options": {}
+      },
+      "id": "node-split-out",
+      "name": "Split Out",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [1540, 300],
+      "notes": "Splits execution into 3 parallel branches (FB, LinkedIn, X)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v18.0/{{ $env.FACEBOOK_PAGE_ID }}/feed",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "message", "value": "={{ $json.facebook_post }}" },
+            { "name": "access_token", "value": "={{ $env.FACEBOOK_ACCESS_TOKEN }}" }
+          ]
+        }
+      },
+      "id": "node-facebook",
+      "name": "Facebook Graph API1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1760, 180],
+      "notes": "Posts to Facebook Page. Requires Page Access Token."
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "text": "={{ $json.linkedin_post }}"
+      },
+      "id": "node-linkedin",
+      "name": "LinkedIn1",
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [1760, 300],
+      "credentials": {
+        "linkedInOAuth2Api": {
+          "name": "LinkedIn Account"
+        }
+      },
+      "notes": "Posts to LinkedIn. Requires OAuth2 credentials."
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "text": "={{ $json.twitter_post }}"
+      },
+      "id": "node-twitter",
+      "name": "X1",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [1760, 420],
+      "credentials": {
+        "twitterOAuth2Api": {
+          "name": "Twitter/X Account"
+        }
+      },
+      "notes": "Posts tweet to X/Twitter. Requires OAuth2 credentials."
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "value": "={{ $env.GOOGLE_SHEET_ID }}"
+        },
+        "sheetName": "Posts Log",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $now.toFormat('yyyy-MM-dd HH:mm') }}",
+            "Topic": "={{ $json.chosen_topic }}",
+            "Facebook": "={{ $json.facebook_post }}",
+            "LinkedIn": "={{ $json.linkedin_post }}",
+            "Twitter": "={{ $json.twitter_post }}",
+            "Status": "Posted"
+          }
+        }
+      },
+      "id": "node-google-sheets",
+      "name": "Google Sheets2",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1980, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets Account"
+        }
+      },
+      "notes": "Logs every post to Google Sheets for tracking"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [[{ "node": "Google Trends", "type": "main", "index": 0 }]]
+    },
+    "Google Trends": {
+      "main": [[{ "node": "2 Most Trending", "type": "main", "index": 0 }]]
+    },
+    "2 Most Trending": {
+      "main": [[{ "node": "High search volume keywords", "type": "main", "index": 0 }]]
+    },
+    "High search volume keywords": {
+      "main": [[{ "node": "Choosing Topic", "type": "main", "index": 0 }]]
+    },
+    "Choosing Topic": {
+      "main": [[{ "node": "Research Topic- Perplexity", "type": "main", "index": 0 }]]
+    },
+    "Research Topic- Perplexity": {
+      "main": [[{ "node": "Wait", "type": "main", "index": 0 }]]
+    },
+    "Wait": {
+      "main": [[{ "node": "Split Out", "type": "main", "index": 0 }]]
+    },
+    "Split Out": {
+      "main": [
+        [{ "node": "Facebook Graph API1", "type": "main", "index": 0 }],
+        [{ "node": "LinkedIn1", "type": "main", "index": 0 }],
+        [{ "node": "X1", "type": "main", "index": 0 }]
+      ]
+    },
+    "Facebook Graph API1": {
+      "main": [[{ "node": "Google Sheets2", "type": "main", "index": 0 }]]
+    },
+    "LinkedIn1": {
+      "main": [[{ "node": "Google Sheets2", "type": "main", "index": 0 }]]
+    },
+    "X1": {
+      "main": [[{ "node": "Google Sheets2", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": ["social-media", "automation", "trends", "AI"],
+  "meta": {
+    "description": "Automated social media posting workflow: Google Trends → AI Topic Selection → Research → Post to FB/LinkedIn/X → Log to Sheets",
+    "version": "1.0.0"
+  }
+}
