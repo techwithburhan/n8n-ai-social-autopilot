@@ -1,3 +1,6 @@
+
+<img width="1646" height="646" alt="Screenshot_2025_05_24_013951_92ebf3b1a8" src="https://github.com/user-attachments/assets/fe5749d3-c647-4c11-94ee-19b75b0fcfd0" />
+
 # 🤖 n8n Social Media Automation Workflow
 
 > **Automatically find trending topics → research them → post to Facebook, LinkedIn & Twitter/X — all on autopilot.**
